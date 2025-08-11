@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Press Start 2P', cursive;
+            background-color: #1a1a1a;
+            color: #f0f0f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            user-select: none;
+        }
+        .game-container {
+            border: 4px solid #444;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.3);
+            background-color: #0d0d0d;
+        }
+        canvas {
+            background-color: #000;
+            border: 2px solid #333;
+        }
+        .button-style {
+            background-color: #22c55e; /* green-500 */
+            color: white;
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.5rem;
+            border: none;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background-color 0.3s, box-shadow 0.3s;
+            box-shadow: 0 4px #15803d; /* green-700 */
+        }
+        .button-style:hover {
+            background-color: #16a34a; /* green-600 */
+        }
+        .button-style:active {
+            background-color: #15803d; /* green-700 */
+            box-shadow: 0 2px #15803d;
+            transform: translateY(2px);
+        }
+        .touch-controls button {
+            width: 60px;
+            height: 60px;
+            font-size: 24px;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 flex items-center justify-center h-screen">
+
+    <div class="text-center">
+        <h1 class="text-4xl mb-4 text-green-400">SNAKE</h1>
+        <div class="game-container p-4 rounded-lg bg-gray-800 shadow-2xl">
+            <canvas id="gameCanvas" width="400" height="400" class="rounded-md"></canvas>
+            <div class="flex justify-between items-center mt-4 px-2">
+                <div class="text-2xl">SCORE: <span id="score">0</span></div>
+                <button id="startButton" class="button-style">Start Game</button>
+            </div>
+        </div>
+        <div id="gameOverMessage" class="text-red-500 text-3xl mt-4" style="display: none;">GAME OVER!</div>
+         <!-- Touch Controls for Mobile -->
+        <div id="touchControls" class="mt-4 grid grid-cols-3 gap-2 w-48 mx-auto md:hidden">
+            <div></div>
+            <button id="upBtn" class="button-style col-start-2">↑</button>
+            <div></div>
+            <button id="leftBtn" class="button-style">←</button>
+            <button id="downBtn" class="button-style">↓</button>
+            <button id="rightBtn" class="button-style">→</button>
+        </div>
+        <p class="mt-4 text-sm text-gray-400">Use Arrow Keys or Touch Controls to Move</p>
+    </div>
+
+    <script>
+        // DOM Elements
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const startButton = document.getElementById('startButton');
+        const gameOverMessage = document.getElementById('gameOverMessage');
+        const upBtn = document.getElementById('upBtn');
+        const downBtn = document.getElementById('downBtn');
+        const leftBtn = document.getElementById('leftBtn');
+        const rightBtn = document.getElementById('rightBtn');
+
+        // Game Constants
+        const gridSize = 20;
+        const canvasSize = 400;
+        const tileCount = canvasSize / gridSize;
+
+        // Game State
+        let snake = [];
+        let direction;
+        let food = {};
+        let score = 0;
+        let gameLoop;
+        let changingDirection = false;
+        let isGameOver = false;
+
+        // Event Listeners
+        startButton.addEventListener('click', startGame);
+        document.addEventListener('keydown', changeDirection);
+        
+        // Touch Controls Listeners
+        upBtn.addEventListener('click', () => setDirection('up'));
+        downBtn.addEventListener('click', () => setDirection('down'));
+        leftBtn.addEventListener('click', () => setDirection('left'));
+        rightBtn.addEventListener('click', () => setDirection('right'));
+
+        /**
+         * Initializes and starts the game.
+         */
+        function startGame() {
+            // Reset game state
+            snake = [{ x: 10, y: 10 }];
+            direction = 'right';
+            score = 0;
+            isGameOver = false;
+            changingDirection = false;
+
+            // Update UI
+            scoreElement.textContent = score;
+            gameOverMessage.style.display = 'none';
+            startButton.textContent = 'Restart';
+
+            // Start game loop
+            if (gameLoop) {
+                clearInterval(gameLoop);
+            }
+            generateFood();
+            gameLoop = setInterval(main, 100); // Game speed
+        }
+
+        /**
+         * The main game loop function.
+         */
+        function main() {
+            if (isGameOver) {
+                clearInterval(gameLoop);
+                gameOverMessage.style.display = 'block';
+                return;
+            }
+            changingDirection = false;
+            clearCanvas();
+            drawFood();
+            moveSnake();
+            drawSnake();
+            checkCollision();
+        }
+
+        /**
+         * Clears the entire canvas.
+         */
+        function clearCanvas() {
+            ctx.fillStyle = '#111827'; // Tailwind gray-900
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        /**
+         * Draws a single segment of the snake or the food.
+         * @param {number} x - The x-coordinate on the grid.
+         * @param {number} y - The y-coordinate on the grid.
+         * @param {string} color - The color of the segment.
+         */
+        function drawPart(x, y, color) {
+            ctx.fillStyle = color;
+            ctx.strokeStyle = '#111827'; // Grid line color
+            ctx.fillRect(x * gridSize, y * gridSize, gridSize, gridSize);
+            ctx.strokeRect(x * gridSize, y * gridSize, gridSize, gridSize);
+        }
+
+        /**
+         * Draws the entire snake on the canvas.
+         */
+        function drawSnake() {
+            snake.forEach((part, index) => {
+                const color = index === 0 ? '#4ade80' : '#22c55e'; // Lighter head
+                drawPart(part.x, part.y, color);
+            });
+        }
+
+        /**
+         * Draws the food on the canvas.
+         */
+        function drawFood() {
+            drawPart(food.x, food.y, '#ef4444'); // Red color for food
+        }
+        
+        /**
+         * Sets the snake's direction from touch controls.
+         * @param {string} newDirection - The new direction ('up', 'down', 'left', 'right').
+         */
+        function setDirection(newDirection) {
+            const goingUp = direction === 'up';
+            const goingDown = direction === 'down';
+            const goingLeft = direction === 'left';
+            const goingRight = direction === 'right';
+
+            if (changingDirection) return;
+            changingDirection = true;
+
+            if (newDirection === 'up' && !goingDown) direction = 'up';
+            if (newDirection === 'down' && !goingUp) direction = 'down';
+            if (newDirection === 'left' && !goingRight) direction = 'left';
+            if (newDirection === 'right' && !goingLeft) direction = 'right';
+        }
+
+
+        /**
+         * Moves the snake by one grid unit in the current direction.
+         */
+        function moveSnake() {
+            const head = { x: snake[0].x, y: snake[0].y };
+
+            switch (direction) {
+                case 'up':
+                    head.y--;
+                    break;
+                case 'down':
+                    head.y++;
+                    break;
+                case 'left':
+                    head.x--;
+                    break;
+                case 'right':
+                    head.x++;
+                    break;
+            }
+
+            snake.unshift(head); // Add new head
+
+            // Check if snake ate food
+            if (head.x === food.x && head.y === food.y) {
+                score += 10;
+                scoreElement.textContent = score;
+                generateFood();
+            } else {
+                snake.pop(); // Remove tail
+            }
+        }
+
+        /**
+         * Generates a random number within a range.
+         * @param {number} min - The minimum value.
+         * @param {number} max - The maximum value.
+         * @returns {number} A random integer.
+         */
+        function randomTen(min, max) {
+            return Math.round((Math.random() * (max - min) + min));
+        }
+
+        /**
+         * Generates new food at a random location not on the snake.
+         */
+        function generateFood() {
+            food.x = randomTen(0, tileCount - 1);
+            food.y = randomTen(0, tileCount - 1);
+
+            // If food spawns on snake, generate new food
+            snake.forEach(function isFoodOnSnake(part) {
+                if (part.x === food.x && part.y === food.y) {
+                    generateFood();
+                }
+            });
+        }
+
+        /**
+         * Handles keydown events to change the snake's direction.
+         * @param {KeyboardEvent} event - The keyboard event object.
+         */
+        function changeDirection(event) {
+            const LEFT_KEY = 37;
+            const RIGHT_KEY = 39;
+            const UP_KEY = 38;
+            const DOWN_KEY = 40;
+
+            if (changingDirection) return;
+            changingDirection = true;
+
+            const keyPressed = event.keyCode;
+            const goingUp = direction === 'up';
+            const goingDown = direction === 'down';
+            const goingLeft = direction === 'left';
+            const goingRight = direction === 'right';
+
+            if (keyPressed === LEFT_KEY && !goingRight) {
+                direction = 'left';
+            }
+            if (keyPressed === UP_KEY && !goingDown) {
+                direction = 'up';
+            }
+            if (keyPressed === RIGHT_KEY && !goingLeft) {
+                direction = 'right';
+            }
+            if (keyPressed === DOWN_KEY && !goingUp) {
+                direction = 'down';
+            }
+        }
+
+        /**
+         * Checks for collisions with walls or the snake's own body.
+         */
+        function checkCollision() {
+            const head = snake[0];
+
+            // Wall collision
+            if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount) {
+                isGameOver = true;
+            }
+
+            // Self collision
+            for (let i = 4; i < snake.length; i++) {
+                if (head.x === snake[i].x && head.y === snake[i].y) {
+                    isGameOver = true;
+                }
+            }
+        }
+    </script>
+</body>
+</html>
